@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Locked down: no outside scripts, fonts or images; may only talk to Google's script servers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Today</title>
+<style>
+  :root{
+    --bg:#f6f3ee; --card:#ffffff; --ink:#1d1b19; --soft:#6b655e; --line:#e4ded5;
+    --red:#c2410c; --redbg:#fdeee6; --amber:#a16207; --amberbg:#fdf4dc; --green:#2f7d4a; --greenbg:#e6f3ea;
+    --btn:#1d1b19; --yes:#2f7d4a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:19px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+  h1{font-size:30px;line-height:1.2;margin:8px 0 2px}
+  h2{font-size:22px;margin:28px 0 10px}
+  .sub{color:var(--soft);margin:0 0 18px}
+  .sample{display:inline-block;font-size:13px;background:#ece7df;color:var(--soft);padding:2px 8px;border-radius:99px;margin-bottom:8px}
+
+  /* Today list */
+  .task{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 12px}
+  .task .what{font-weight:600}
+  .task .meta{color:var(--soft);font-size:16px;margin-top:4px}
+  .task .hint{font-size:16px;background:var(--amberbg);color:#5c4106;border-radius:10px;padding:8px 10px;margin-top:10px}
+  .actions{margin-top:12px;display:flex;align-items:center;gap:14px;min-height:52px}
+  button{font:inherit;border:0;border-radius:12px;cursor:pointer}
+  .done{background:var(--btn);color:#fff;padding:12px 26px;font-weight:600;min-width:120px}
+  .yes{background:var(--yes);color:#fff;padding:12px 20px;font-weight:700;flex:1}
+  .notyet{background:none;color:var(--soft);text-decoration:underline;padding:12px 6px}
+  .donelist .task{background:transparent;border-style:dashed;color:var(--soft)}
+  .donelist .what{font-weight:400;text-decoration:line-through}
+  .donelist .why{font-size:15px;margin-top:4px}
+
+  /* Cards */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:left;
+        min-height:128px;display:flex;flex-direction:column;justify-content:space-between;color:var(--ink)}
+  .card .name{font-weight:700;font-size:20px}
+  .card .line{font-size:16px;color:var(--soft);margin-top:6px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:3px 10px;border-radius:99px;margin-top:10px;align-self:flex-start}
+  .pill::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+  .red{color:var(--red);background:var(--redbg)} .amber{color:var(--amber);background:var(--amberbg)} .green{color:var(--green);background:var(--greenbg)}
+
+  /* Detail view */
+  .back{background:none;font-weight:600;padding:10px 0;color:var(--ink);font-size:19px}
+  .row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 10px}
+  .row .t{font-weight:600} .row .d{color:var(--soft);font-size:16px;margin-top:2px}
+  .empty{color:var(--soft)}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;opacity:0;transition:opacity .2s}
+  .toast.show{opacity:1}
+  @media (max-width:380px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+/* Generic sample, shown only when the page is opened without a live connection. Contains no real data. */
+var SAMPLE = {
+  sample: true,
+  date: "Sample page",
+  today: [
+    {id:"s1", text:"Sample task: pay the electric bill", minutes:5, hint:"This is sample text. Your real list appears when you open the link from your morning text."},
+    {id:"s2", text:"Sample task: call the dentist to book a cleaning", minutes:10}
+  ],
+  doneToday: [ {text:"Sample task: return the library book", why:"Sample"} ],
+  cards: [
+    {key:"family", name:"Family", status:"green", label:"On track", line:"Sample card.", sections:[{title:"Sample", rows:[{t:"Sample row", d:"Sample detail."}]}]},
+    {key:"bills", name:"Bills", status:"amber", label:"1 due", line:"Sample card.", sections:[{title:"Sample", rows:[{t:"Sample bill", d:"Sample detail."}]}]}
+  ]
+};
+
+/* ==== Paste the script's web app URL here (from the "Your setup links" email, API_URL line) ==== */
+var API_URL = "https://script.google.com/macros/s/AKfycbxpP0WZ7ZTpCq1xe59Qd5c1wQPvDYujFmKBZCAweOT1rqBF9zDIKeRLdG_c0uLtd0o_/exec";
+/* The key comes from the part of the link after #, which browsers never send to the hosting site. */
+var KEY = (location.hash.match(/k=([A-Za-z0-9]+)/) || [])[1] || "";
+var LIVE = API_URL.indexOf("https://script.google.com/") === 0 && !!KEY;
+
+function api(params) {
+  var q = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
+  return fetch(API_URL + "?" + q + "&k=" + encodeURIComponent(KEY), { credentials: "omit", cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d && d.error) throw new Error(d.error); return d; });
+}
+var R = null, view = "home", pending = {}; // pending[id] = timeout while waiting for the 2nd tap
+
+function load() {
+  if (LIVE) {
+    api({ api: "report" }).then(function (r) { R = r; render(); }).catch(function (e) {
+      document.getElementById("app").innerHTML = e.message === "private"
+        ? '<h1>This page is private</h1><p class="sub">Open it from the link in your morning text.</p>'
+        : '<h1>Something went wrong</h1><p class="sub">Close this page and open the link again. If it keeps happening, call Joe.</p>';
+    });
+  } else if (!KEY && API_URL.indexOf("PASTE") !== 0) {
+    document.getElementById("app").innerHTML = '<h1>This page is private</h1><p class="sub">Open it from the link in your morning text.</p>';
+  } else { R = SAMPLE; render(); }
+}
+
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+
+function render() {
+  var app = document.getElementById("app");
+  if (view === "home") {
+    var mins = R.today.reduce(function(s,t){return s+(+t.minutes||0);},0);
+    var h = (R.sample ? '<span class="sample">Sample data</span>' : '') +
+      '<h1>Good morning</h1><p class="sub">' + esc(R.date) + (R.stale ? '<br>' + esc(R.stale) : '') + '</p>' +
+      '<h2>Today' + (R.today.length ? ' · ' + R.today.length + ' things, about ' + mins + ' min' : '') + '</h2>';
+    h += R.today.length ? R.today.map(taskHtml).join("") : '<p class="empty">Nothing left for today. Nice work.</p>';
+    if (R.doneToday.length) {
+      h += '<div class="donelist"><h2>Done today</h2>' + R.doneToday.map(function (d) {
+        return '<div class="task"><div class="what">' + esc(d.text) + '</div>' + (d.why ? '<div class="why">' + esc(d.why) + '</div>' : '') + '</div>';
+      }).join("") + '</div>';
+    }
+    h += '<h2>Everything else</h2><div class="grid">' + R.cards.map(function (c) {
+      return '<button class="card" onclick="openCard(\'' + c.key + '\')"><div><div class="name">' + esc(c.name) +
+        '</div><div class="line">' + esc(c.line) + '</div></div><span class="pill ' + c.status + '">' + esc(c.label) + '</span></button>';
+    }).join("") + '</div>';
+    app.innerHTML = h;
+  } else {
+    var c = R.cards.filter(function (x) { return x.key === view; })[0];
+    var h2 = '<button class="back" onclick="goHome()">← Back</button><h1>' + esc(c.name) + '</h1>' +
+      '<span class="pill ' + c.status + '">' + esc(c.label) + '</span>';
+    c.sections.forEach(function (s) {
+      h2 += '<h2>' + esc(s.title) + '</h2>' + s.rows.map(function (r) {
+        return '<div class="row"><div class="t">' + esc(r.t) + '</div><div class="d">' + esc(r.d) + '</div></div>';
+      }).join("");
+    });
+    app.innerHTML = h2;
+  }
+  window.scrollTo(0, 0);
+}
+
+function taskHtml(t) {
+  var waiting = !!pending[t.id];
+  return '<div class="task" id="t-' + t.id + '"><div class="what">' + esc(t.text) + '</div>' +
+    '<div class="meta">About ' + esc(t.minutes) + ' min</div>' +
+    (t.hint ? '<div class="hint">' + esc(t.hint) + '</div>' : '') +
+    '<div class="actions">' + (waiting
+      ? '<button class="yes" onclick="confirmDone(\'' + t.id + '\')">Yes, I did this</button><button class="notyet" onclick="cancel(\'' + t.id + '\')">Not yet</button>'
+      : '<button class="done" onclick="askDone(\'' + t.id + '\')">Done</button>') +
+    '</div></div>';
+}
+
+function redrawTask(id) {
+  var el = document.getElementById("t-" + id);
+  var t = R.today.filter(function (x) { return x.id === id; })[0];
+  if (el && t) el.outerHTML = taskHtml(t);
+}
+
+// Step 1: first tap only arms the button; it resets after 10 seconds.
+function askDone(id) {
+  pending[id] = setTimeout(function () { delete pending[id]; redrawTask(id); }, 10000);
+  redrawTask(id);
+}
+function cancel(id) { clearTimeout(pending[id]); delete pending[id]; redrawTask(id); }
+
+// Step 2: second tap records it.
+function confirmDone(id) {
+  clearTimeout(pending[id]); delete pending[id];
+  var t = R.today.filter(function (x) { return x.id === id; })[0];
+  R.today = R.today.filter(function (x) { return x.id !== id; });
+  R.doneToday.unshift({ text: t.text, why: "You marked this done" });
+  render(); toast("Nice. Marked done.");
+  if (LIVE) api({ api: "done", id: id }).catch(function () {
+    R.doneToday.shift(); R.today.push(t); render(); toast("Didn't save. Please tap Done again.");
+  });
+}
+
+function openCard(k) { view = k; render(); history.pushState({v:k}, ""); }
+function goHome() { view = "home"; render(); }
+window.onpopstate = function () { view = "home"; render(); };
+
+function toast(msg) {
+  var el = document.getElementById("toast"); el.textContent = msg; el.className = "toast show";
+  setTimeout(function () { el.className = "toast"; }, 1800);
+}
+load();
+</script>
+</body>
+</html>
