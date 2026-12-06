@@ -89,6 +89,11 @@
   .abtn{font-size:14px;padding:7px 14px;border-radius:10px;background:var(--faint);color:var(--ink);font-weight:600}
   .abtn.go{background:var(--ink);color:#fff}
   .abtn.armed{background:var(--yes);color:#fff}
+  .mode{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-radius:14px;padding:12px 14px;margin:12px 0 4px;border:1px solid var(--line);background:var(--card)}
+  .mode.live{border-color:var(--yes)}
+  .mode .m{font-weight:700;font-size:17px}
+  .mode .md{color:var(--soft);font-size:14px;margin-top:2px}
+  .lesson{font-size:15px;color:var(--soft);padding:8px 0;border-bottom:1px solid var(--line)}
   .switch{background:var(--bluebg);color:var(--blue);font-weight:600;padding:10px 14px;border-radius:12px;font-size:16px;margin-top:10px}
 
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;opacity:0;transition:opacity .2s}
@@ -147,7 +152,7 @@ function render() {
   var app = document.getElementById("app");
   if (view === "home") app.innerHTML = homeHtml();
   else if (view === "audit") app.innerHTML = auditHtml();
-  else if (view === "michael") app.innerHTML = michaelHtml();
+  else if (view === "michael") app.innerHTML = R.michael ? michaelHtml() : cardHtml("michael");
   else app.innerHTML = cardHtml(view);
   window.scrollTo(0, 0);
 }
@@ -156,7 +161,7 @@ function render() {
 function homeHtml() {
   var mins = R.today.reduce(function(s,t){return s+(+t.minutes||0);},0);
   var h = (R.sample ? '<span class="sample">Sample data</span>' : '') +
-    (R.audit ? '<button class="switch" onclick="go(\'audit\')">← Back to your audit view</button>' : '') +
+    (R.audit ? '<button class="switch" onclick="go(\'audit\')">← Back to admin</button>' : '') +
     '<h1>Good morning</h1><p class="sub">' + esc(R.date) + (R.stale ? '<br>' + esc(R.stale) : '') + '</p>' +
     '<h2>Today' + (R.today.length ? ' · ' + R.today.length + ' things, about ' + mins + ' min' : '') + '</h2>';
   h += R.today.length ? R.today.map(taskHtml).join("") : '<p class="empty">Nothing left for today. Nice work.</p>';
@@ -295,11 +300,12 @@ function weeksSvg(weeks) {
 function auditHtml() {
   var a = R.audit, ran = a.ran_at ? new Date(a.ran_at) : null;
   var needs = (a.suggested || []).length + (a.closed || []).length + (a.held || []).length + (a.refused || []).length + (a.nudge || []).length;
-  var h = '<div class="audit"><h1>Audit</h1><p class="sub">' + esc(R.date) + (R.stale ? ' · ' + esc(R.stale) : '') + '</p>' +
+  var h = '<div class="audit"><h1>Admin</h1><p class="sub">' + esc(R.date) + (R.stale ? ' · ' + esc(R.stale) : '') + '</p>' +
     '<div class="stat"><span class="chip">Run ' + (ran ? esc(ran.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) : '—') + '</span>' +
     '<span class="chip">' + esc(a.emails || 0) + ' emails read</span>' +
     Object.keys(a.by_account || {}).map(function (k) { return '<span class="chip">' + esc(k.split("@")[0]) + ': ' + esc(a.by_account[k]) + '</span>'; }).join("") +
     '<span class="chip">Text: ' + esc(a.text_status || '—') + '</span></div>' +
+    modeHtml(a) +
     '<button class="switch" onclick="go(\'home\')">See her page →</button>';
 
   h += '<h2>Needs your call<span class="count">' + needs + '</span></h2>';
@@ -328,7 +334,29 @@ function auditHtml() {
   h += group('Yours (owner: Joe)', a.yours, function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
   h += group('She finished this week', a.her_done, function (x) { return '<div class="d">' + esc(x.when) + '</div>'; }, true);
   h += group('Likely scams (never shown to her)', a.scams, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; }, true);
+  h += '<h2>What the agent has learned</h2>' + ((a.lessons || []).length
+    ? a.lessons.map(function (l) { return '<div class="lesson">' + esc(l) + '</div>'; }).join("") +
+      '<p class="sub">From your Reopen, Add and Drop taps. To undo one, delete its row in the "decisions" tab of the Sheet.</p>'
+    : '<p class="empty">Nothing yet. Your Reopen, Add and Drop taps teach it.</p>');
   return h + '</div>';
+}
+
+/* Shadow = texts go to Joe. Live = texts go to Mom. Two taps to switch. */
+function modeHtml(a) {
+  var live = a.mode === "live", to = live ? "shadow" : "live", on = !!armed["mode:" + to];
+  return '<div class="mode' + (live ? ' live' : '') + '"><div><div class="m">' + (live ? 'Live: texts go to her' : 'Shadow: texts go to you') + '</div>' +
+    '<div class="md">' + (on ? (to === "live" ? 'From the next 6am run, the text goes to her phone.' : 'From the next 6am run, the text comes to you.') : 'Changes apply at the next 6am run.') + '</div></div>' +
+    '<button class="abtn ' + (on ? 'armed' : 'go') + '" onclick="setMode(\'' + to + '\')">' + (on ? 'Tap again to confirm' : (live ? 'Switch to shadow' : 'Go live')) + '</button></div>';
+}
+
+function setMode(to) {
+  var k = "mode:" + to;
+  if (!armed[k]) { armed = {}; armed[k] = setTimeout(function () { delete armed[k]; render(); }, 6000); render(); return; }
+  clearTimeout(armed[k]); armed = {};
+  api({ api: "mode", to: to }).then(function () {
+    toast(to === "live" ? "Live. The next text goes to her." : "Shadow. Texts come to you.");
+    return api({ api: "report" }).then(function (r) { R = r; render(); });
+  }).catch(function () { toast("Didn't save. Try again."); render(); });
 }
 
 function group(title, list, body, h2) {
