@@ -93,6 +93,12 @@
   .mode.live{border-color:var(--yes)}
   .mode .m{font-weight:700;font-size:17px}
   .mode .md{color:var(--soft);font-size:14px;margin-top:2px}
+  .note-in{width:100%;min-height:84px;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);box-sizing:border-box}
+  .note-row{display:flex;gap:8px;margin:8px 0 14px;align-items:center}
+  .note-row select{font:inherit;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .age{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .age .box{flex:none;width:20px;height:20px;border-radius:6px;border:2px solid var(--line);margin-top:2px}
+  .age .box.on{background:var(--yes);border-color:var(--yes)}
   .lesson{font-size:15px;color:var(--soft);padding:8px 0;border-bottom:1px solid var(--line)}
   .switch{background:var(--bluebg);color:var(--blue);font-weight:600;padding:10px 14px;border-radius:12px;font-size:16px;margin-top:10px}
 
@@ -262,6 +268,14 @@ function michaelHtml() {
       return '<div class="wd" style="background:' + bg + '"><div class="n">' + esc(w.day) + '</div><div class="x">' + w.holds + ' of ' + w.n + '</div></div>';
     }).join("") + '</div>';
 
+  if ((m.age18 || []).length) {
+    h += '<h2>Turning 18 (Nov 30, 2027)</h2><p class="sub" style="font-size:15px;margin-bottom:4px">The plan, in order. Joe is handling most of it.</p>' +
+      m.age18.map(function (x) {
+        var d = x.due ? new Date(x.due + "T12:00:00") : null;
+        return '<div class="age"><span class="box' + (x.done ? ' on' : '') + '"></span><div><div class="t"' + (x.done ? ' style="color:var(--soft);text-decoration:line-through"' : '') + '>' + esc(x.t) + '</div>' +
+          '<div class="d">' + (d ? 'By ' + esc(d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric" })) : '') + (x.who === 'mom' ? ' · You' : ' · Joe') + '</div></div></div>';
+      }).join("");
+  }
   if (card && card.sections && card.sections.length) h += sectionsHtml(card.sections);
 
   h += '<h2>Recent school days</h2><div class="row">' + m.recent.map(function (d) {
@@ -334,11 +348,39 @@ function auditHtml() {
   h += group('Yours (owner: Joe)', a.yours, function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
   h += group('She finished this week', a.her_done, function (x) { return '<div class="d">' + esc(x.when) + '</div>'; }, true);
   h += group('Likely scams (never shown to her)', a.scams, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; }, true);
+  h += '<h2>Your notes for the agent</h2><p class="sub">Facts it can\'t get from email. It reads these every morning.</p>' +
+    '<textarea id="noteText" class="note-in" maxlength="500" placeholder="e.g. 89 Cherry: both units are rented. GR Masonry case: no news yet, I\'m asking the lawyer."></textarea>' +
+    '<div class="note-row"><select id="noteArea"><option value="">Any area</option><option>michael</option><option>bills</option><option>properties</option><option>legal</option><option>paperwork</option><option>money</option></select>' +
+    '<button class="abtn go" onclick="saveNote()">Save note</button></div>' +
+    ((a.notes || []).length ? a.notes.map(function (n) {
+      var k = "note:" + n.row, on = !!armed[k];
+      return '<div class="aitem"><div class="t" style="font-weight:400">' + esc(n.text) + '</div><div class="d">' + esc(n.when) + (n.area ? ' · ' + esc(n.area) : '') + '</div>' +
+        '<div class="abtns"><button class="abtn ' + (on ? 'armed' : '') + '" onclick="noteOff(' + Number(n.row) + ')">' + (on ? 'Tap again to remove' : 'Remove') + '</button></div></div>';
+    }).join("") : '');
   h += '<h2>What the agent has learned</h2>' + ((a.lessons || []).length
     ? a.lessons.map(function (l) { return '<div class="lesson">' + esc(l) + '</div>'; }).join("") +
       '<p class="sub">From your Reopen, Add and Drop taps. To undo one, delete its row in the "decisions" tab of the Sheet.</p>'
     : '<p class="empty">Nothing yet. Your Reopen, Add and Drop taps teach it.</p>');
   return h + '</div>';
+}
+
+function saveNote() {
+  var t = (document.getElementById("noteText").value || "").trim(), ar = document.getElementById("noteArea").value;
+  if (!t) { toast("Type a note first."); return; }
+  api({ api: "note", text: t, area: ar }).then(function () {
+    toast("Saved. The agent reads it tomorrow morning.");
+    return api({ api: "report" }).then(function (r) { R = r; render(); });
+  }).catch(function () { toast("Didn't save. Try again."); });
+}
+
+function noteOff(row) {
+  var k = "note:" + row;
+  if (!armed[k]) { armed = {}; armed[k] = setTimeout(function () { delete armed[k]; render(); }, 6000); render(); return; }
+  clearTimeout(armed[k]); armed = {};
+  api({ api: "note_off", row: row }).then(function () {
+    toast("Removed.");
+    return api({ api: "report" }).then(function (r) { R = r; render(); });
+  }).catch(function () { toast("Didn't save. Try again."); render(); });
 }
 
 /* Shadow = texts go to Joe. Live = texts go to Mom. Two taps to switch. */
