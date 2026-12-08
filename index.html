@@ -109,10 +109,17 @@
   .mrow .amt{font-weight:700;white-space:nowrap}
   .neg{color:var(--red)} .pos{color:var(--green)}
   .lesson{font-size:15px;color:var(--soft);padding:8px 0;border-bottom:1px solid var(--line)}
-  .atabs{display:flex;gap:5px;margin:16px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2;overflow-x:auto}
-  .atab{font-size:14.5px;font-weight:600;padding:7px 11px;border-radius:99px;background:var(--faint);color:var(--ink);white-space:nowrap}
+  .help{background:none;color:var(--soft);text-decoration:underline;font-size:16px;padding:8px 0 0}
+  .sendjoe{background:var(--blue);color:#fff;padding:12px 18px;font-weight:700;flex:1}
+  .form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0 12px}
+  .form label{display:block;font-size:14px;color:var(--soft);margin:8px 0 3px}
+  .form input[type=text],.form input[type=date],.form select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%;box-sizing:border-box}
+  .form .two{display:flex;gap:8px}.form .two>div{flex:1;min-width:0}
+  .seg{display:flex;gap:6px}.seg button{flex:1;padding:8px;border-radius:10px;background:var(--faint);font-weight:600;font-size:15px;color:var(--ink)}.seg button.on{background:var(--ink);color:#fff}
+  .atabs{display:flex;gap:4px;margin:16px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2;overflow-x:auto}
+  .atab{font-size:13.5px;font-weight:600;padding:6px 8px;flex:1 0 auto;text-align:center;border-radius:99px;background:var(--faint);color:var(--ink);white-space:nowrap}
   .atab.on{background:var(--ink);color:#fff}
-  .atab .count{margin-left:4px;background:var(--red)}
+  .atab .count{margin-left:3px;min-width:18px;padding:0 5px;background:var(--red)}
   .atab.on .count{background:#fff;color:var(--ink)}
   .switch{background:var(--bluebg);color:var(--blue);font-weight:600;padding:10px 14px;border-radius:12px;font-size:16px;margin-top:10px}
 
@@ -157,7 +164,7 @@ function api(params) {
     .then(function (d) { if (d && d.error) throw new Error(d.error); return d; });
 }
 
-var R = null, view = "home", pending = {}, armed = {}, adminTab = "review";
+var R = null, view = "home", pending = {}, armed = {}, adminTab = "review", helpAsk = {}, editing = "", addOpen = false, itemFilter = "mom";
 
 function load() {
   if (LIVE) {
@@ -192,6 +199,11 @@ function homeHtml() {
     '<h1>Good morning</h1><p class="sub">' + esc(R.date) + (R.stale ? '<br>' + esc(R.stale) : '') + '</p>' +
     '<h2>Today' + (R.today.length ? ' · ' + R.today.length + ' things, about ' + mins + ' min' : '') + '</h2>';
   h += R.today.length ? R.today.map(taskHtml).join("") : '<p class="empty">Nothing left for today. Nice work.</p>';
+  if ((R.withJoe || []).length) {
+    h += '<div class="donelist"><h2>Sent to Joe</h2>' + R.withJoe.map(function (d) {
+      return '<div class="task"><div class="what" style="text-decoration:none">' + esc(d.text) + '</div><div class="why">Joe has this now.</div></div>';
+    }).join("") + '</div>';
+  }
   if (R.doneToday.length) {
     h += '<div class="donelist"><h2>Done today</h2>' + R.doneToday.map(function (d) {
       return '<div class="task"><div class="what">' + esc(d.text) + '</div>' + (d.why ? '<div class="why">' + esc(d.why) + '</div>' : '') + '</div>';
@@ -392,13 +404,28 @@ function taskHtml(t) {
     (t.hint ? '<div class="hint">' + esc(t.hint) + '</div>' : '') +
     '<div class="actions">' + (waiting
       ? '<button class="yes" onclick="confirmDone(\'' + esc(t.id) + '\')">Yes, I did this</button><button class="notyet" onclick="cancel(\'' + esc(t.id) + '\')">Not yet</button>'
-      : '<div class="meta">About ' + esc(t.minutes) + ' min</div><button class="done" onclick="askDone(\'' + esc(t.id) + '\')">Done</button>') +
-    '</div></div>';
+      : helpAsk[t.id]
+        ? '<button class="sendjoe" onclick="sendHelp(\'' + esc(t.id) + '\')">Yes, send to Joe</button><button class="notyet" onclick="cancelHelp(\'' + esc(t.id) + '\')">Not now</button>'
+        : '<div class="meta">About ' + esc(t.minutes) + ' min</div><button class="done" onclick="askDone(\'' + esc(t.id) + '\')">Done</button>') +
+    '</div>' + (!waiting && !helpAsk[t.id] ? '<button class="help" onclick="askHelp(\'' + esc(t.id) + '\')">Need help with this?</button>' : '') + '</div>';
 }
 function redrawTask(id) {
   var el = document.getElementById("t-" + id);
   var t = R.today.filter(function (x) { return x.id === id; })[0];
   if (el && t) el.outerHTML = taskHtml(t);
+}
+// "Need help": first tap asks, second sends it to Joe (he gets an email right away).
+function askHelp(id) { helpAsk[id] = setTimeout(function () { delete helpAsk[id]; redrawTask(id); }, 10000); redrawTask(id); }
+function cancelHelp(id) { clearTimeout(helpAsk[id]); delete helpAsk[id]; redrawTask(id); }
+function sendHelp(id) {
+  clearTimeout(helpAsk[id]); delete helpAsk[id];
+  var t = R.today.filter(function (x) { return x.id === id; })[0];
+  R.today = R.today.filter(function (x) { return x.id !== id; });
+  R.withJoe = (R.withJoe || []).concat([{ text: t.text }]);
+  render(); toast("Sent to Joe. He'll get back to you.");
+  if (LIVE) api({ api: "help", id: id }).catch(function () {
+    R.withJoe.pop(); R.today.push(t); render(); toast("Didn't send. Please try again, or call Joe.");
+  });
 }
 // Step 1: first tap only arms the button; it resets after 10 seconds.
 function askDone(id) { pending[id] = setTimeout(function () { delete pending[id]; redrawTask(id); }, 10000); redrawTask(id); }
@@ -502,11 +529,15 @@ function auditHtml() {
     modeHtml(a) +
     '<button class="switch" onclick="go(\'home\')">See her page →</button>';
 
-  var TABS = [["review", "Review", needs], ["list", "Her list", 0], ["money", "Money", ((a.money_flags || []).length + (a.bills || []).filter(function (b) { return ['late', 'overdue', 'check'].indexOf(b.status) >= 0; }).length)], ["notes", "Notes", 0]];
+  var TABS = [["review", "Review", needs + (a.help || []).length], ["list", "Today", 0], ["items", "Items", 0], ["money", "Money", ((a.money_flags || []).length + (a.bills || []).filter(function (b) { return ['late', 'overdue', 'check'].indexOf(b.status) >= 0; }).length)], ["notes", "Notes", 0]];
   h += '<div class="atabs">' + TABS.map(function (t) {
     return '<button class="atab' + (adminTab === t[0] ? ' on' : '') + '" onclick="adminTab=\'' + t[0] + '\';render()">' + t[1] + (t[2] ? '<span class="count">' + t[2] + '</span>' : '') + '</button>';
   }).join("") + '</div>';
   if (adminTab === "review") {
+    h += group('She asked for help', a.help, function (x) {
+      return '<div class="d">' + esc(x.d) + '</div><div class="abtns"><button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit or give back</button></div>';
+    });
+    h += addHtml();
   h += '<h2>Needs your call</h2>';
   if (!needs) h += '<p class="empty">Nothing to review.</p>';
   h += group('Closed by the agent from email', a.closed, function (x) {
@@ -534,6 +565,8 @@ function auditHtml() {
   }).join("") : '<p class="empty">No list today.</p>';
 
   h += group('Likely scams (never shown to her)', a.scams, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; }, true);
+  } else if (adminTab === "items") {
+    h += itemsHtml(a.items || []);
   } else if (adminTab === "money") {
   if ((a.money_flags || []).length) h += '<h2>Money flags (from her bank)</h2>' + a.money_flags.map(function (f) {
     return '<div class="aitem"><div class="t" style="font-weight:500">' + esc(f.text) + '</div><span class="pill ' + (f.level === 'red' ? 'red' : 'amber') + '">' + esc(f.area) + '</span></div>';
@@ -561,6 +594,71 @@ function auditHtml() {
     : '<p class="empty">Nothing yet. Your Reopen, Add and Drop taps teach it.</p>');
   }
   return h + '</div>';
+}
+
+/* ---- Joe: add and edit items ---- */
+function addHtml() {
+  if (!addOpen) return '<button class="switch" onclick="addOpen=true;render()">+ Add an item</button>';
+  return '<div class="form"><div class="t" style="font-weight:700">Add an item</div>' +
+    '<label>What</label><input type="text" id="addTitle" maxlength="200" placeholder="e.g. Call Newark tax office about the Q1 bill">' +
+    '<label>Who</label><div class="seg"><button id="ownMom" class="on" onclick="segPick(\'own\',\'mom\')">Her</button><button id="ownJoe" onclick="segPick(\'own\',\'joe\')">Me</button></div>' +
+    '<div class="two"><div><label>Due (optional)</label><input type="date" id="addDue"></div>' +
+    '<div><label>Area</label><select id="addArea">' + ["bills", "money", "michael", "property", "legal", "paperwork", "health", "other"].map(function (x) { return '<option' + (x === "other" ? ' selected' : '') + '>' + x + '</option>'; }).join("") + '</select></div></div>' +
+    '<div class="two"><div><label>Minutes</label><input type="text" id="addMin" inputmode="numeric" value="10"></div>' +
+    '<div><label>Today?</label><select id="addToday"><option value="0">From tomorrow</option><option value="1">Put on her list today</option></select></div></div>' +
+    '<div class="abtns" style="margin-top:12px"><button class="abtn go" onclick="saveAdd()">Add</button><button class="abtn" onclick="addOpen=false;render()">Cancel</button></div></div>';
+}
+var SEG = { own: "mom" };
+function segPick(k, v) { SEG[k] = v; var m = document.getElementById("ownMom"), j = document.getElementById("ownJoe"); if (m && j) { m.className = v === "mom" ? "on" : ""; j.className = v === "joe" ? "on" : ""; } }
+function saveAdd() {
+  var title = (document.getElementById("addTitle").value || "").trim();
+  if (!title) { toast("Type what it is first."); return; }
+  var p = { api: "add", title: title, owner: SEG.own, deadline: document.getElementById("addDue").value || "", area: document.getElementById("addArea").value,
+            minutes: document.getElementById("addMin").value || "10", today: SEG.own === "mom" ? document.getElementById("addToday").value : "0" };
+  api(p).then(function () {
+    addOpen = false; SEG.own = "mom"; toast(p.owner === "joe" ? "Added to your items." : (p.today === "1" ? "Added. It's on her list now." : "Added. It goes on her list from tomorrow."));
+    return api({ api: "report" }).then(function (r) { R = r; render(); });
+  }).catch(function () { toast("Didn't save. Try again."); });
+}
+
+function itemsHtml(list) {
+  var today = new Date().toLocaleDateString("en-CA");
+  var groups = { mom: [], joe: [], snoozed: [] };
+  list.forEach(function (x) { if (x.starts && x.starts > today) groups.snoozed.push(x); else groups[x.owner === "joe" ? "joe" : "mom"].push(x); });
+  var chips = [["mom", "Hers", groups.mom.length], ["joe", "Mine", groups.joe.length], ["snoozed", "Later", groups.snoozed.length]];
+  var h = '<div class="seg" style="margin:10px 0 12px">' + chips.map(function (c) {
+    return '<button class="' + (itemFilter === c[0] ? 'on' : '') + '" onclick="itemFilter=\'' + c[0] + '\';render()">' + c[1] + ' (' + c[2] + ')</button>';
+  }).join("") + '</div>';
+  var rows = groups[itemFilter] || [];
+  if (!rows.length) return h + '<p class="empty">Nothing here.</p>';
+  return h + rows.map(function (x) {
+    var meta = [x.area, x.deadline ? 'due ' + md(x.deadline) : '', x.starts && x.starts > today ? 'hidden until ' + md(x.starts) : '', x.days >= 3 ? x.days + ' days on her list' : '', x.help ? 'she asked for help' : '', x.recurring ? 'repeats' : '', x.status === 'suggested' ? 'suggested' : '']
+      .filter(String).join(' · ');
+    return '<div class="aitem" id="e-' + esc(x.id) + '"><div class="t">' + esc(x.t) + '</div><div class="d">' + esc(meta) + '</div>' +
+      (editing === String(x.id) ? editHtml(x) : '<div class="abtns"><button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit</button></div>') + '</div>';
+  }).join("");
+}
+function openEdit(id) {
+  var x = (R.audit.items || []).filter(function (i) { return String(i.id) === String(id); })[0];
+  if (!x) return;
+  var today = new Date().toLocaleDateString("en-CA");
+  editing = String(id); adminTab = "items"; itemFilter = x.starts && x.starts > today ? "snoozed" : (x.owner === "joe" ? "joe" : "mom"); SEG.eown = x.owner;
+  render(); var el = document.getElementById("e-" + id); if (el) el.scrollIntoView({ block: "center" });
+}
+function editHtml(x) {
+  return '<div class="form" style="margin-bottom:0"><label>Who</label><div class="seg"><button id="eMom" class="' + (x.owner !== 'joe' ? 'on' : '') + '" onclick="SEG.eown=\'mom\';this.className=\'on\';document.getElementById(\'eJoe\').className=\'\'">Her</button>' +
+    '<button id="eJoe" class="' + (x.owner === 'joe' ? 'on' : '') + '" onclick="SEG.eown=\'joe\';this.className=\'on\';document.getElementById(\'eMom\').className=\'\'">Me</button></div>' +
+    '<div class="two"><div><label>Due</label><input type="date" id="eDue" value="' + esc(x.deadline) + '"></div>' +
+    '<div><label>Hide until (snooze)</label><input type="date" id="eStart" value="' + esc(x.starts) + '"></div></div>' +
+    '<p class="sub" style="font-size:13px;margin:6px 0 0">Clear a date to remove it. A snoozed item stays off her list until that day.</p>' +
+    '<div class="abtns" style="margin-top:10px"><button class="abtn go" onclick="saveEdit(\'' + esc(x.id) + '\')">Save</button><button class="abtn" onclick="editing=\'\';render()">Cancel</button></div></div>';
+}
+function saveEdit(id) {
+  var p = { api: "edit", id: id, owner: SEG.eown || "", deadline: document.getElementById("eDue").value || "", starts: document.getElementById("eStart").value || "" };
+  api(p).then(function () {
+    editing = ""; toast("Saved.");
+    return api({ api: "report" }).then(function (r) { R = r; render(); });
+  }).catch(function () { toast("Didn't save. Try again."); });
 }
 
 function saveNote() {
