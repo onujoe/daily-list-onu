@@ -535,7 +535,10 @@ function auditHtml() {
   }).join("") + '</div>';
   if (adminTab === "review") {
     h += group('She asked for help', a.help, function (x) {
-      return '<div class="d">' + esc(x.d) + '</div><div class="abtns"><button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit or give back</button></div>';
+      var k = "give:" + x.id, on = !!armed[k];
+      return '<div class="d">' + esc(x.d) + '</div><div class="abtns">' +
+        '<button class="abtn ' + (on ? 'armed' : 'go') + '" onclick="giveBack(\'' + esc(x.id) + '\')">' + (on ? 'Tap again: back on her list' : 'Give back to her') + '</button>' +
+        '<button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit</button></div>';
     });
     h += addHtml();
   h += '<h2>Needs your call</h2>';
@@ -552,7 +555,8 @@ function auditHtml() {
     return '<div class="d">' + esc(x.d) + '</div>' + btns(x.id, [["done", "Mark done"], ["dropped", "Drop"]]);
   });
 
-  h += group('Yours (owner: Joe)', a.yours, function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
+  var helpIds = (a.help || []).map(function (x) { return String(x.id); });
+  h += group('Yours (owner: Joe)', (a.yours || []).filter(function (x) { return helpIds.indexOf(String(x.id)) < 0; }), function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
   h += group('She finished this week', a.her_done, function (x) { return '<div class="d">' + esc(x.when) + '</div>'; }, true);
   } else if (adminTab === "list") {
   h += '<h2>Her list today, and why</h2>';
@@ -653,12 +657,30 @@ function editHtml(x) {
     '<p class="sub" style="font-size:13px;margin:6px 0 0">Clear a date to remove it. A snoozed item stays off her list until that day.</p>' +
     '<div class="abtns" style="margin-top:10px"><button class="abtn go" onclick="saveEdit(\'' + esc(x.id) + '\')">Save</button><button class="abtn" onclick="editing=\'\';render()">Cancel</button></div></div>';
 }
+function giveBack(id) {
+  var k = "give:" + id;
+  if (!armed[k]) { armed = {}; armed[k] = setTimeout(function () { delete armed[k]; render(); }, 6000); render(); return; }
+  clearTimeout(armed[k]); armed = {};
+  var keep = R.audit.help;
+  var gone = function (x) { return String(x.id) !== String(id); };
+  R.audit.help = (R.audit.help || []).filter(gone); R.audit.yours = (R.audit.yours || []).filter(gone);
+  (R.audit.items || []).forEach(function (x) { if (String(x.id) === String(id)) x.owner = "mom"; });
+  render(); toast("Back on her list.");
+  api({ api: "edit", id: id, owner: "mom" }).then(function () { return api({ api: "report" }).then(function (r) { R = r; render(); }); })
+    .catch(function () { R.audit.help = keep; render(); toast("Didn't save. Try again."); });
+}
 function saveEdit(id) {
   var p = { api: "edit", id: id, owner: SEG.eown || "", deadline: document.getElementById("eDue").value || "", starts: document.getElementById("eStart").value || "" };
-  api(p).then(function () {
-    editing = ""; toast("Saved.");
-    return api({ api: "report" }).then(function (r) { R = r; render(); });
-  }).catch(function () { toast("Didn't save. Try again."); });
+  var x = (R.audit.items || []).filter(function (i) { return String(i.id) === String(id); })[0] || {};
+  var today = new Date().toLocaleDateString("en-CA");
+  var msg = p.starts && p.starts > today && p.starts !== x.starts ? "Snoozed until " + md(p.starts) + ". It's in Later."
+          : p.owner && p.owner !== x.owner ? (p.owner === "mom" ? "Moved to her list." : "Moved to your items.") : "Saved.";
+  var before = JSON.stringify(x);
+  x.owner = p.owner || x.owner; x.deadline = p.deadline; x.starts = p.starts;
+  if (x.owner === "mom") ["help", "yours"].forEach(function (k) { R.audit[k] = (R.audit[k] || []).filter(function (h) { return String(h.id) !== String(id); }); });
+  editing = ""; render(); toast(msg);                       // it leaves this list right away if it moved
+  api(p).then(function () { return api({ api: "report" }).then(function (r) { R = r; render(); }); })
+    .catch(function () { Object.assign(x, JSON.parse(before)); render(); toast("Didn't save. Try again."); });
 }
 
 function saveNote() {
