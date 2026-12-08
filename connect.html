@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Bank setup page. Loads only Plaid's own login window and talks only to Plaid and the Money web app. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.plaid.com; frame-src https://cdn.plaid.com https://*.plaid.com; connect-src https://script.google.com https://script.googleusercontent.com https://*.plaid.com; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Connect a bank</title>
+<style>
+  body{margin:0;background:#f6f3ee;color:#1d1b19;font:19px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:560px;margin:0 auto;padding:28px 18px}
+  h1{font-size:28px;margin:0 0 8px}
+  p{color:#4d4741}
+  button{font:inherit;font-weight:600;padding:14px 20px;border-radius:14px;border:0;background:#1d1b19;color:#fff;width:100%;margin:12px 0}
+  .ok{background:#e6f3ea;border:1px solid #bfe0c9;border-radius:14px;padding:12px 14px;margin:10px 0}
+  .bad{background:#fdeee6;border:1px solid #f4cbb4;border-radius:14px;padding:12px 14px;margin:10px 0}
+  ul{padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect a bank</h1>
+  <p>Pick a bank and log in on its own screen. Your password goes to the bank, not to this page. The connection can only read; it can't move money.</p>
+  <button id="go" onclick="start()">Connect a bank</button>
+  <div id="msg"></div>
+  <ul id="done"></ul>
+  <p style="font-size:15px">Do this once for each bank, card and mortgage. When you're finished, close this page.</p>
+</main>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+// The setup key (s) and the Money web app address (u) come in the link after #. They're kept in this tab only,
+// so that a bank that sends you to its own website can bring you back here.
+(function () {
+  var h = location.hash.slice(1).split('&').reduce(function (o, kv) { var i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); return o; }, {});
+  try {
+    if (h.s) sessionStorage.setItem('setup_s', h.s);
+    if (h.u) sessionStorage.setItem('setup_u', h.u);
+    if (h.item) sessionStorage.setItem('setup_item', h.item); else if (h.s) sessionStorage.removeItem('setup_item');
+  } catch (e) {}
+  if (h.s) history.replaceState(null, '', location.pathname + location.search);
+})();
+function store(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function say(text, bad) { document.getElementById('msg').innerHTML = '<div class="' + (bad ? 'bad' : 'ok') + '">' + text.replace(/</g, '&lt;') + '</div>'; }
+function call(params) {
+  var u = store('setup_u'), s = store('setup_s');
+  if (!u || !s) return Promise.reject(new Error('This link is missing its setup code. Open the full link Joe sent.'));
+  var q = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+  return fetch(u + '?' + q + '&s=' + encodeURIComponent(s), { credentials: 'omit', cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (d) { if (d.error) throw new Error(d.error === 'setup closed' ? 'Bank setup is turned off right now. Ask Joe to turn it on.' : d.error); return d; });
+}
+function openLink(token, redirected) {
+  var cfg = {
+    token: token,
+    onSuccess: function (publicToken, meta) {
+      var inst = (meta && meta.institution && meta.institution.name) || 'Bank';
+      say('Saving the ' + inst + ' connection…');
+      call({ api: 'exchange', public_token: publicToken, inst: inst }).then(function () {
+        say(inst + ' is connected.');
+        var li = document.createElement('li'); li.textContent = inst; document.getElementById('done').appendChild(li);
+        document.getElementById('go').textContent = 'Connect another bank';
+      }).catch(function (e) { say("Couldn't save it: " + e.message, true); });
+    },
+    onExit: function (err) { if (err) say('The bank window closed: ' + (err.display_message || err.error_message || 'try again.'), true); }
+  };
+  if (redirected) cfg.receivedRedirectUri = location.href;
+  Plaid.create(cfg).open();
+}
+function start() {
+  say('Opening the bank window…');
+  call({ api: 'link_token', item: store('setup_item') }).then(function (d) {
+    try { sessionStorage.setItem('setup_token', d.link_token); } catch (e) {}
+    openLink(d.link_token, false);
+  }).catch(function (e) { say(e.message, true); });
+}
+// Coming back from a bank's own website: carry on where it left off.
+if (/[?&]oauth_state_id=/.test(location.search) && store('setup_token')) openLink(store('setup_token'), true);
+</script>
+</body>
+</html>
