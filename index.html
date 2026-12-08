@@ -64,6 +64,14 @@
   .confirm{display:flex;gap:.7rem;align-items:center;margin-top:.7rem}
   .link{color:var(--soft);text-decoration:underline;font-size:.85rem;padding:.4rem 0;min-height:44px;text-align:left}
   .confirm .link{font-size:1rem;padding:.4rem .3rem;flex:none}
+  .links{display:flex;justify-content:space-between;gap:1rem}
+  .askbox{margin-top:1.2rem}
+  .askbox textarea{width:100%;min-height:4.5rem;font:inherit;font-size:1rem;padding:.6rem .75rem;border:2px solid var(--line);border-radius:.8rem;margin:.5rem 0 .6rem;color:var(--ink)}
+  .askbox textarea:focus{outline:none;border-color:var(--accent)}
+  .usage{display:flex;gap:.25rem;align-items:center;margin:.5rem 0 .1rem;flex-wrap:wrap}
+  .usage i{width:.8rem;height:.8rem;border-radius:.2rem;background:#e5e7eb;display:inline-block}
+  .usage i.on{background:var(--green)}
+  .usage span{font-size:.8rem;color:var(--soft);margin-left:.4rem}
   .doneitem{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
   .doneitem .x{text-decoration:line-through;color:var(--soft)}
   .check{color:var(--green);flex:none}
@@ -200,7 +208,7 @@ function api(params) {
     .then(function (d) { if (d && d.error) throw new Error(d.error); return d; });
 }
 
-var R = null, view = "today", backTo = "more", lastView = "", pending = {}, armed = {}, adminTab = "review", helpAsk = {}, editing = "", addOpen = false, itemFilter = "mom";
+var R = null, view = "today", backTo = "more", lastView = "", pending = {}, armed = {}, adminTab = "review", helpAsk = {}, laterAsk = {}, askOpen = false, editing = "", addOpen = false, itemFilter = "mom";
 
 /* ---- Large text: on by default for her, off by default for Joe. Remembered in this browser only. ---- */
 function bigText() {
@@ -286,6 +294,9 @@ function todayHtml() {
     '<div class="head"><h1>Good morning</h1><p class="sub">' + esc(R.date) + (R.stale ? '<br>' + esc(R.stale) : '') + '</p></div>' +
     '<h2 style="margin-top:0">' + (R.today.length ? 'Today · ' + R.today.length + ' left · about ' + mins + ' min' : 'Today') + '</h2>';
   h += R.today.length ? R.today.map(taskHtml).join("") : '<div class="panel"><div class="t">Nothing left for today.</div><div class="d">Nice work.</div></div>';
+  (R.movedLater || []).forEach(function (d) {
+    h += '<div class="panel"><div class="t">' + esc(d.text) + '</div><div class="d">Moved to tomorrow.</div></div>';
+  });
   (R.withJoe || []).forEach(function (d) {
     h += '<div class="panel"><div class="t">' + esc(d.text) + '</div><div class="d" style="color:var(--blue)">Sent to Joe. He has this now.</div></div>';
   });
@@ -296,13 +307,14 @@ function todayHtml() {
 }
 
 function taskHtml(t) {
-  var waiting = !!pending[t.id], asking = !!helpAsk[t.id], id = esc(t.id);
+  var waiting = !!pending[t.id], asking = !!helpAsk[t.id], later = !!laterAsk[t.id], id = esc(t.id);
   var h = '<div class="card task" id="t-' + id + '"><div class="row1"><div><div class="what">' + esc(t.text) + '</div><div class="mins">About ' + esc(t.minutes) + ' min</div></div>' +
-    (waiting || asking ? '' : '<button class="btn" onclick="askDone(\'' + id + '\')">Done</button>') + '</div>' +
+    (waiting || asking || later ? '' : '<button class="btn" onclick="askDone(\'' + id + '\')">Done</button>') + '</div>' +
     (t.hint ? '<div class="hint">' + esc(t.hint) + '</div>' : '');
   if (waiting) h += '<div class="confirm"><button class="btn yes" onclick="confirmDone(\'' + id + '\')">Yes, I did this</button><button class="link" onclick="cancel(\'' + id + '\')">Not yet</button></div>';
   else if (asking) h += '<div class="confirm"><button class="btn" style="flex:1" onclick="sendHelp(\'' + id + '\')">Yes, send to Joe</button><button class="link" onclick="cancelHelp(\'' + id + '\')">Not now</button></div>';
-  else h += '<button class="link" onclick="askHelp(\'' + id + '\')">Need help with this?</button>';
+  else if (later) h += '<div class="confirm"><button class="btn" style="flex:1" onclick="sendLater(\'' + id + '\')">Yes, move to tomorrow</button><button class="link" onclick="cancelLater(\'' + id + '\')">Keep it</button></div>';
+  else h += '<div class="links"><button class="link" onclick="askHelp(\'' + id + '\')">Need help with this?</button><button class="link" onclick="askLater(\'' + id + '\')">Not today</button></div>';
   return h + '</div>';
 }
 function redrawTask(id) {
@@ -321,6 +333,19 @@ function sendHelp(id) {
   render(); toast("Sent to Joe. He'll get back to you.");
   if (LIVE) api({ api: "help", id: id }).catch(function () {
     R.withJoe.pop(); R.today.push(t); render(); toast("Didn't send. Please try again, or call Joe.");
+  });
+}
+// "Not today": first tap asks, second moves it to tomorrow's list.
+function askLater(id) { laterAsk[id] = setTimeout(function () { delete laterAsk[id]; redrawTask(id); }, 10000); redrawTask(id); }
+function cancelLater(id) { clearTimeout(laterAsk[id]); delete laterAsk[id]; redrawTask(id); }
+function sendLater(id) {
+  clearTimeout(laterAsk[id]); delete laterAsk[id];
+  var t = R.today.filter(function (x) { return x.id === id; })[0];
+  R.today = R.today.filter(function (x) { return x.id !== id; });
+  R.movedLater = (R.movedLater || []).concat([{ text: t.text }]);
+  render(); toast("Moved to tomorrow.");
+  if (LIVE) api({ api: "later", id: id }).catch(function () {
+    R.movedLater.pop(); R.today.push(t); render(); toast("Didn't save. Please try again.");
   });
 }
 // Step 1: first tap only arms the button; it resets after 10 seconds.
@@ -382,8 +407,21 @@ function moreHtml() {
         '<span class="pill ' + esc(r.status) + '">' + esc(r.label) + '</span>' + ICON.chev + '</button>';
     }).join("") + '</div>' +
     (rows.length ? '' : '<p class="empty">Nothing else right now.</p>') +
+    askHtml() +
     '<div class="toggle"><div><div class="t">Large text</div><div class="d">Easier to read with glasses</div></div>' +
     '<button class="switch" role="switch" aria-checked="' + on + '" aria-label="Large text" onclick="setBigText(' + !on + ')"><span></span></button></div>';
+}
+/* "Ask Joe for help": not about one task. Joe gets an email right away. */
+function askHtml() {
+  if (!askOpen) return '<div class="askbox"><button class="btn ghost wide" onclick="askOpen=true;render();var t=document.getElementById(\'askText\');if(t)t.focus()">Ask Joe for help</button></div>';
+  return '<div class="askbox card"><div class="t">Ask Joe for help</div><div class="d">Say what it\'s about, or leave it empty and Joe will call you.</div>' +
+    '<textarea id="askText" maxlength="500" placeholder="What do you need help with?"></textarea>' +
+    '<div class="confirm" style="margin-top:0"><button class="btn" style="flex:1" onclick="sendAsk()">Send to Joe</button><button class="link" onclick="askOpen=false;render()">Cancel</button></div></div>';
+}
+function sendAsk() {
+  var el = document.getElementById("askText"), text = el ? el.value.trim() : "";
+  askOpen = false; render(); toast("Sent. Joe will get back to you.");
+  if (LIVE) api({ api: "ask", text: text }).catch(function () { askOpen = true; render(); var t = document.getElementById("askText"); if (t) t.value = text; toast("Didn't send. Try again, or call Joe."); });
 }
 function backBtn() {
   var to = backTo === "audit" ? "audit" : "more";
@@ -630,22 +668,27 @@ function weeksSvg(weeks) {
 /* ---------------- Joe's admin ---------------- */
 function auditHtml() {
   var a = R.audit, ran = a.ran_at ? new Date(a.ran_at) : null, on = bigText();
-  var needs = (a.suggested || []).length + (a.closed || []).length + (a.held || []).length + (a.refused || []).length + (a.nudge || []).length;
+  var needs = (a.suggested || []).length + (a.closed || []).length + (a.held || []).length + (a.refused || []).length + (a.nudge || []).length + (a.putoff || []).length;
   var h = '<div class="audit"><div class="spread"><h1>Admin</h1>' +
     '<span class="smalltoggle">Large text <button class="switch" role="switch" aria-checked="' + on + '" aria-label="Large text" onclick="setBigText(' + !on + ')"><span></span></button></span></div>' +
     '<p class="sub">' + esc(R.date) + (R.stale ? ' · ' + esc(R.stale) : '') + '</p>' +
     '<div class="chips"><span class="chip">Run ' + (ran ? esc(ran.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) : '—') + '</span>' +
     '<span class="chip">' + esc(a.emails || 0) + ' emails read</span>' +
     Object.keys(a.by_account || {}).map(function (k) { return '<span class="chip">' + esc(k.split("@")[0]) + ': ' + esc(a.by_account[k]) + '</span>'; }).join("") +
-    '<span class="chip">Text: ' + esc(a.text_status || '—') + '</span></div>' +
+    '<span class="chip">Text: ' + esc(a.text_status || '—') + '</span></div>' + usageHtml(a) +
     modeHtml(a) +
     '<button class="linkbtn" onclick="tab(\'today\')">See her page →</button>';
 
-  var T = [["review", "Review", needs + (a.help || []).length], ["list", "Today", 0], ["items", "Items", 0], ["money", "Money", ((a.money_flags || []).length + (a.bills || []).filter(function (b) { return ['late', 'overdue', 'check'].indexOf(b.status) >= 0; }).length)], ["notes", "Notes", 0]];
+  var T = [["review", "Review", needs + (a.help || []).length + (a.asks || []).length], ["list", "Today", 0], ["items", "Items", 0], ["money", "Money", ((a.money_flags || []).length + (a.bills || []).filter(function (b) { return ['late', 'overdue', 'check'].indexOf(b.status) >= 0; }).length)], ["notes", "Notes", 0]];
   h += '<div class="atabs">' + T.map(function (t) {
     return '<button class="atab' + (adminTab === t[0] ? ' on' : '') + '" onclick="adminTab=\'' + t[0] + '\';render()">' + t[1] + (t[2] ? '<span class="count">' + t[2] + '</span>' : '') + '</button>';
   }).join("") + '</div>';
   if (adminTab === "review") {
+    h += group('She asked you', (a.asks || []).slice().reverse(), function (x) {
+      var k = "ask:" + x.id, armedNow = !!armed[k];
+      return '<div class="d">' + esc(x.at) + (x.by === 'joe' ? ' · sent by you from her page' : '') + '</div><div class="abtns">' +
+        '<button class="abtn ' + (armedNow ? 'armed' : 'go') + '" onclick="askOff(\'' + esc(x.id) + '\')">' + (armedNow ? 'Tap again to clear' : 'Handled') + '</button></div>';
+    }, false, function (x) { return x.text || 'Call me (no message)'; });
     h += group('She asked for help', a.help, function (x) {
       var k = "give:" + x.id, armedNow = !!armed[k];
       return '<div class="d">' + esc(x.d) + '</div><div class="abtns">' +
@@ -663,6 +706,10 @@ function auditHtml() {
     });
     h += group('Held back from her list (code check)', a.held, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; });
     h += group('Closes refused (code check)', a.refused, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; });
+    h += group('She keeps moving to tomorrow', a.putoff, function (x) {
+      return '<div class="d">' + esc(x.d) + '</div>' + btns(x.id, [["done", "Mark done"], ["dropped", "Drop"]]) +
+        '<div class="abtns"><button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit (take it, or snooze longer)</button></div>';
+    });
     h += group('On her list 3+ days', a.nudge, function (x) {
       return '<div class="d">' + esc(x.d) + '</div>' + btns(x.id, [["done", "Mark done"], ["dropped", "Drop"]]);
     });
@@ -710,6 +757,18 @@ function auditHtml() {
   return h + '</div>';
 }
 
+/* Is she using it? Her page opens over the last 14 days (your own visits don't count). */
+function usageHtml(a) {
+  var op = a.opens || [];
+  if (!op.length) return '';
+  var t = op[op.length - 1], wk = op.slice(-7).filter(function (o) { return o.n; }).length;
+  return '<div class="usage" title="Green = she opened her page that day">' + op.map(function (o) {
+      return '<i class="' + (o.n ? 'on' : '') + '" title="' + esc(md(o.d) + (o.n ? ': first opened ' + o.first : ': not opened')) + '"></i>';
+    }).join("") +
+    '<span>' + (t.n ? 'Opened today ' + esc(t.first) : 'Not opened today') + ' · ' + wk + ' of last 7 days' +
+    (a.mode !== 'live' ? ' (shadow: may be you opening her link)' : '') + '</span></div>';
+}
+
 /* ---- Joe: add and edit items ---- */
 function addHtml() {
   if (!addOpen) return '<button class="linkbtn" onclick="addOpen=true;render()">+ Add an item</button>';
@@ -746,7 +805,7 @@ function itemsHtml(list) {
   var rows = groups[itemFilter] || [];
   if (!rows.length) return h + '<p class="empty">Nothing here.</p>';
   return h + rows.map(function (x) {
-    var meta = [x.area, x.deadline ? 'due ' + md(x.deadline) : '', x.starts && x.starts > today ? 'hidden until ' + md(x.starts) : '', x.days >= 3 ? x.days + ' days on her list' : '', x.help ? 'she asked for help' : '', x.recurring ? 'repeats' : '', x.status === 'suggested' ? 'suggested' : '']
+    var meta = [x.area, x.deadline ? 'due ' + md(x.deadline) : '', x.starts && x.starts > today ? 'hidden until ' + md(x.starts) : '', x.days >= 3 ? x.days + ' days on her list' : '', x.help ? 'she asked for help' : '', x.putoff ? 'moved to tomorrow ' + x.putoff + '×' : '', x.recurring ? 'repeats' : '', x.status === 'suggested' ? 'suggested' : '']
       .filter(String).join(' · ');
     return '<div class="aitem" id="e-' + esc(x.id) + '"><div class="t">' + esc(x.t) + '</div><div class="d">' + esc(meta) + '</div>' +
       (editing === String(x.id) ? editHtml(x) : '<div class="abtns"><button class="abtn" onclick="openEdit(\'' + esc(x.id) + '\')">Edit</button></div>') + '</div>';
@@ -830,10 +889,18 @@ function setMode(to) {
   }).catch(function () { toast("Didn't save. Try again."); render(); });
 }
 
-function group(title, list, body, h2) {
+function group(title, list, body, h2, titleOf) {
   if (!list || !list.length) return '';
   return (h2 ? '<h2>' : '<h3>') + esc(title) + ' (' + list.length + ')' + (h2 ? '</h2>' : '</h3>') +
-    list.map(function (x) { return '<div class="aitem" id="a-' + esc(x.id || '') + '"><div class="t">' + esc(x.t) + '</div>' + body(x) + '</div>'; }).join("");
+    list.map(function (x) { return '<div class="aitem" id="a-' + esc(x.id || '') + '"><div class="t">' + esc(titleOf ? titleOf(x) : x.t) + '</div>' + body(x) + '</div>'; }).join("");
+}
+function askOff(id) {
+  var k = "ask:" + id;
+  if (!armed[k]) { armed = {}; armed[k] = setTimeout(function () { delete armed[k]; render(); }, 6000); render(); return; }
+  clearTimeout(armed[k]); armed = {};
+  var keep = R.audit.asks;
+  R.audit.asks = (R.audit.asks || []).filter(function (x) { return x.id !== id; }); render(); toast("Cleared.");
+  api({ api: "ask_off", id: id }).catch(function () { R.audit.asks = keep; render(); toast("Didn't save. Try again."); });
 }
 
 function btns(id, opts) {
