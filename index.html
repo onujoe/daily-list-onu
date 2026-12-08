@@ -366,11 +366,43 @@ function confirmDone(id) {
 /* ---------------- Bills ---------------- */
 var BILL_PILL = { late: ["red", "Past due"], overdue: ["red", "Overdue"], check: ["amber", "Check autopay"], soon: ["amber", "Due soon"], later: ["green", "Due later"], seen: ["blue", "New bill"], paid: ["green", "Paid"] };
 var BILL_ORDER = { late: 0, overdue: 0, check: 1, soon: 2, seen: 3, later: 4, paid: 5 };
-function billRow(b) {
-  var p = BILL_PILL[b.status] || ["blue", cap(b.status)];
-  return '<div class="card bar-' + p[0] + '"><div class="spread"><div class="t">' + esc(b.biller) + '</div><span class="pill ' + p[0] + '">' + esc(p[1]) + '</span></div>' +
+function billRow(b, mode) {
+  var p = BILL_PILL[b.status] || ["blue", cap(b.status)], n = esc(b.biller), acts = "";
+  if (mode === "her" && b.status !== "paid") {
+    if (armed["bpaid:" + b.biller]) acts = '<div class="confirm"><button class="btn yes" data-b="' + n + '" onclick="billAct(this,\'paid\')">Yes, I paid it</button><button class="link" onclick="armed={};render()">Not yet</button></div>';
+    else if (armed["bhelp:" + b.biller]) acts = '<div class="confirm"><button class="btn" style="flex:1" data-b="' + n + '" onclick="billAct(this,\'help\')">Yes, send to Joe</button><button class="link" onclick="armed={};render()">Not now</button></div>';
+    else acts = '<div class="confirm"><button class="btn ghost" data-b="' + n + '" onclick="billAct(this,\'askpaid\')">I paid this</button><button class="link" data-b="' + n + '" onclick="billAct(this,\'askhelp\')">Need help</button></div>';
+  }
+  if (mode === "joe" && b.status === "paid" && /marked paid/i.test(b.line || "")) {
+    var on = !!armed["bun:" + b.biller];
+    acts = '<div class="abtns"><button class="abtn ' + (on ? 'armed' : '') + '" data-b="' + n + '" onclick="billAct(this,\'unpaid\')">' + (on ? 'Tap again: not paid' : 'Not paid after all') + '</button></div>';
+  }
+  return '<div class="card bar-' + p[0] + '"><div class="spread"><div class="t">' + n + '</div><span class="pill ' + p[0] + '">' + esc(p[1]) + '</span></div>' +
     (b.amount ? '<div class="big-amt">' + usd(b.amount, true) + '</div>' : '') +
-    '<div class="d">' + esc(b.line) + '</div></div>';
+    '<div class="d">' + esc(b.line) + '</div>' + acts + '</div>';
+}
+/* Bills: "I paid this" (two taps) marks it paid until the biller's next bill; "Need help" sends it to Joe. */
+function billAct(el, what) {
+  var name = el.getAttribute("data-b");
+  var arm = function (k) { armed = {}; armed[k] = setTimeout(function () { delete armed[k]; render(); }, 10000); render(); };
+  if (what === "askpaid") return arm("bpaid:" + name);
+  if (what === "askhelp") return arm("bhelp:" + name);
+  armed = {};
+  var lists = [R.bills || []].concat(R.audit ? [R.audit.bills || []] : []);
+  if (what === "paid") {
+    var undo = [];
+    lists.forEach(function (l) { l.forEach(function (b) { if (b.biller === name) { undo.push([b, b.status, b.line]); b.status = "paid"; b.line = "Marked paid today."; } }); });
+    render(); toast("Marked paid.");
+    if (LIVE) api({ api: "bill_paid", biller: name }).catch(function () { undo.forEach(function (u) { u[0].status = u[1]; u[0].line = u[2]; }); render(); toast("Didn't save. Please try again."); });
+  } else if (what === "help") {
+    render(); toast("Sent to Joe. He'll get back to you.");
+    if (LIVE) api({ api: "bill_help", biller: name }).catch(function () { toast("Didn't send. Try again, or call Joe."); });
+  } else if (what === "unpaid") {
+    var k = "bun:" + name;
+    if (!el.className.match(/armed/)) return arm(k);
+    api({ api: "bill_unpaid", biller: name }).then(function () { toast("Undone. It shows as unpaid from the next refresh."); return api({ api: "report" }).then(function (r) { R = r; render(); }); })
+      .catch(function () { toast("Didn't save. Try again."); render(); });
+  }
 }
 function billRank(b) { var r = BILL_ORDER[b.status]; return r === undefined ? 3 : r; }
 function sortBills(list) { return (list || []).slice().sort(function (a, b) { return billRank(a) - billRank(b); }); }
@@ -379,9 +411,9 @@ function billsHtml() {
   var hot = hotBills(), soon = list.filter(function (b) { return b.status === "soon"; }).length;
   var h = '<div class="head"><h1>Bills</h1><p class="sub">' +
     (hot ? hot + (hot === 1 ? ' needs' : ' need') + ' you today' : soon ? soon + ' due soon' : list.length ? 'Nothing urgent' : (card ? esc(card.line) : 'No bills seen yet')) + '</p></div>';
-  h += list.map(billRow).join("");
+  h += list.map(function (b) { return billRow(b, "her"); }).join("");
   if (card) h += sectionsHtml(card.sections);
-  if (list.length) h += '<p class="sub small">Bills and amounts come from the billers\' emails. If one looks wrong, tap Need help on it in Today, or call Joe.</p>';
+  if (list.length) h += '<p class="sub small">Bills and amounts come from the billers\' emails. If you paid one by phone or check, tap I paid this.</p>';
   return h;
 }
 
@@ -732,7 +764,7 @@ function auditHtml() {
     if ((a.money_flags || []).length) h += '<h2>Money flags (from her bank)</h2>' + a.money_flags.map(function (f) {
       return '<div class="aitem"><div>' + esc(f.text) + '</div><span class="pill ' + (f.level === 'red' ? 'red' : 'amber') + '" style="margin-top:.4rem">' + esc(f.area) + '</span></div>';
     }).join("");
-    if ((a.bills || []).length) h += '<h2>Bills (read by code from biller emails)</h2>' + sortBills(a.bills).map(billRow).join("") +
+    if ((a.bills || []).length) h += '<h2>Bills (read by code from biller emails)</h2>' + sortBills(a.bills).map(function (b) { return billRow(b, "joe"); }).join("") +
       '<p class="sub small">She sees the same list and amounts, minus "Check autopay" rows.</p>';
     var tools = [];
     if (R.money_url && MKEY) tools.push('<button class="linkbtn" onclick="openMoney()">Money card →</button>');
