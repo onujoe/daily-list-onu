@@ -25,11 +25,12 @@
   button{font:inherit;border:0;border-radius:12px;cursor:pointer}
 
   /* Her list */
-  .task{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 12px}
+  .task{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 10px}
   .task .what{font-weight:600}
   .task .meta{color:var(--soft);font-size:16px;margin-top:4px}
   .task .hint{font-size:16px;background:var(--amberbg);color:#5c4106;border-radius:10px;padding:8px 10px;margin-top:10px}
-  .actions{margin-top:12px;display:flex;align-items:center;gap:14px;min-height:52px}
+  .actions{margin-top:10px;display:flex;align-items:center;gap:14px;min-height:50px}
+  .actions .meta{margin:0 auto 0 0}
   .done{background:var(--btn);color:#fff;padding:12px 26px;font-weight:600;min-width:120px}
   .yes{background:var(--yes);color:#fff;padding:12px 20px;font-weight:700;flex:1}
   .notyet{background:none;color:var(--soft);text-decoration:underline;padding:12px 6px}
@@ -39,9 +40,11 @@
 
   /* Cards */
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:left;min-height:128px;display:flex;flex-direction:column;justify-content:space-between;color:var(--ink)}
-  .card .name{font-weight:700;font-size:20px}
-  .card .line{font-size:16px;color:var(--soft);margin-top:6px}
+  .grid{gap:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 13px;text-align:left;min-height:112px;display:flex;flex-direction:column;justify-content:space-between;color:var(--ink);min-width:0}
+  .card .name{font-weight:700;font-size:18px;line-height:1.25}
+  .card .line{font-size:14.5px;line-height:1.35;color:var(--soft);margin-top:4px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .card .pill{font-size:13px;padding:2px 9px;margin-top:8px}
   .card.wide{grid-column:1/-1;min-height:0}
   .pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:3px 10px;border-radius:99px;margin-top:10px;align-self:flex-start}
   .pill::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
@@ -106,11 +109,17 @@
   .mrow .amt{font-weight:700;white-space:nowrap}
   .neg{color:var(--red)} .pos{color:var(--green)}
   .lesson{font-size:15px;color:var(--soft);padding:8px 0;border-bottom:1px solid var(--line)}
+  .atabs{display:flex;gap:5px;margin:16px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2;overflow-x:auto}
+  .atab{font-size:14.5px;font-weight:600;padding:7px 11px;border-radius:99px;background:var(--faint);color:var(--ink);white-space:nowrap}
+  .atab.on{background:var(--ink);color:#fff}
+  .atab .count{margin-left:4px;background:var(--red)}
+  .atab.on .count{background:#fff;color:var(--ink)}
   .switch{background:var(--bluebg);color:var(--blue);font-weight:600;padding:10px 14px;border-radius:12px;font-size:16px;margin-top:10px}
 
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;opacity:0;transition:opacity .2s}
   .toast.show{opacity:1}
-  @media (max-width:390px){.grid{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr 1fr}.tile .v{font-size:20px}}
+  @media (max-width:390px){.tiles{grid-template-columns:1fr 1fr 1fr}.tile .v{font-size:20px}}
+  @media (max-width:340px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -148,7 +157,7 @@ function api(params) {
     .then(function (d) { if (d && d.error) throw new Error(d.error); return d; });
 }
 
-var R = null, view = "home", pending = {}, armed = {};
+var R = null, view = "home", pending = {}, armed = {}, adminTab = "review";
 
 function load() {
   if (LIVE) {
@@ -188,32 +197,39 @@ function homeHtml() {
       return '<div class="task"><div class="what">' + esc(d.text) + '</div>' + (d.why ? '<div class="why">' + esc(d.why) + '</div>' : '') + '</div>';
     }).join("") + '</div>';
   }
-  h += '<h2>Everything else</h2><div class="grid">';
-  if (R.michael) {
-    var m = R.michael;
-    h += '<button class="card wide" onclick="go(\'michael\')"><div><div class="name">Michael</div><div class="line">' +
-      esc(m.latest.label + ': ' + dayWord(m.latest.day_type) + (m.latest.holds ? ', ' + holdWord(m.latest.holds) : ', no holds') + '. ' + m.trend.label + '.') +
-      '</div></div><span class="pill ' + m.trend.status + '">' + esc(m.trend.label) + '</span></button>';
-  }
-  if (R.money_url && MKEY) {
-    h += '<button class="card wide" onclick="openMoney()"><div><div class="name">Money</div><div class="line">' +
-      (MC ? esc(moneyLine()) : 'Your accounts, rent, bills and debts. Tap and enter your PIN.') + '</div></div>' +
-      '<span class="pill ' + (MC ? moneyStatus() : 'blue') + '">' + (MC ? (moneyStatus() === 'green' ? 'All clear' : 'Take a look') : 'Locked') + '</span></button>';
-  }
-  if (R.taxdocs && R.taxdocs.season) {
-    var tx = R.taxdocs;
-    h += '<button class="card wide" onclick="go(\'tax\')"><div><div class="name">Tax papers for ' + esc(tx.year) + '</div><div class="line">' +
-      esc(tx.got + ' of ' + tx.total + ' are in. Tap to see what to look for in the mail.') + '</div></div>' +
-      '<span class="pill ' + (tx.got >= tx.total ? 'green' : 'amber') + '">' + esc(tx.got + ' of ' + tx.total) + '</span></button>';
-  }
-  var hot = (R.bills || []).filter(function (b) { return b.status === "late" || b.status === "overdue"; }).length;
-  h += R.cards.filter(function (c) { return !(R.michael && c.key === "michael"); }).map(function (c) {
-    var st = c.status, lb = c.label;
-    if (c.key === "bills" && hot) { st = "red"; lb = hot + " past due"; }
-    return '<button class="card" onclick="go(\'' + esc(c.key) + '\')"><div><div class="name">' + esc(c.name) +
-      '</div><div class="line">' + esc(c.line) + '</div></div><span class="pill ' + esc(st) + '">' + esc(lb) + '</span></button>';
+  h += '<h2>Everything else</h2><div class="grid">' + tiles().map(function (t) {
+    return '<button class="card" onclick="' + t.go + '"><div><div class="name">' + esc(t.name) + '</div><div class="line">' + esc(t.line) + '</div></div>' +
+      '<span class="pill ' + esc(t.status) + '">' + esc(t.label) + '</span></button>';
   }).join("") + '</div>';
   return h;
+}
+
+/* Every tile on her page, most urgent first: red, then amber, then blue, then green. */
+var URGENCY = { red: 0, amber: 1, blue: 2, green: 3 };
+function tiles() {
+  var list = [];
+  if (R.michael) {
+    var m = R.michael;
+    list.push({ name: "Michael", go: "go('michael')", status: m.trend.status, label: m.trend.label,
+      line: m.latest.label + ": " + dayWord(m.latest.day_type) + (m.latest.holds ? ", " + holdWord(m.latest.holds) : ", no holds") + "." });
+  }
+  if (R.money_url && MKEY) list.push({ name: "Money", go: "openMoney()", status: MC ? moneyStatus() : "blue",
+    label: MC ? (moneyStatus() === "green" ? "All clear" : "Take a look") : "Locked", line: MC ? moneyLine() : "Accounts, rent and debts. Needs your PIN." });
+  if (R.taxdocs && R.taxdocs.season) {
+    var tx = R.taxdocs;
+    list.push({ name: "Tax papers", go: "go('tax')", status: tx.got >= tx.total ? "green" : "amber", label: tx.got + " of " + tx.total + " in",
+      line: "What to look for in the mail for " + tx.year + "." });
+  }
+  var hot = (R.bills || []).filter(function (b) { return b.status === "late" || b.status === "overdue"; }).length;
+  R.cards.filter(function (c) { return !(R.michael && c.key === "michael"); }).forEach(function (c) {
+    var st = c.status, lb = c.label;
+    if (c.key === "bills" && hot) { st = "red"; lb = hot + " past due"; }
+    list.push({ name: c.name, go: "go('" + String(c.key).replace(/[^\w-]/g, "") + "')", status: st, label: lb, line: c.line });
+  });
+  return list.map(function (t, i) { t.i = i; return t; }).sort(function (a, b) {
+    var ua = URGENCY[a.status] === undefined ? 2 : URGENCY[a.status], ub = URGENCY[b.status] === undefined ? 2 : URGENCY[b.status];
+    return ua - ub || a.i - b.i;
+  });
 }
 
 function cardHtml(key) {
@@ -373,11 +389,10 @@ function sectionsHtml(secs) {
 function taskHtml(t) {
   var waiting = !!pending[t.id];
   return '<div class="task" id="t-' + esc(t.id) + '"><div class="what">' + esc(t.text) + '</div>' +
-    '<div class="meta">About ' + esc(t.minutes) + ' min</div>' +
     (t.hint ? '<div class="hint">' + esc(t.hint) + '</div>' : '') +
     '<div class="actions">' + (waiting
       ? '<button class="yes" onclick="confirmDone(\'' + esc(t.id) + '\')">Yes, I did this</button><button class="notyet" onclick="cancel(\'' + esc(t.id) + '\')">Not yet</button>'
-      : '<button class="done" onclick="askDone(\'' + esc(t.id) + '\')">Done</button>') +
+      : '<div class="meta">About ' + esc(t.minutes) + ' min</div><button class="done" onclick="askDone(\'' + esc(t.id) + '\')">Done</button>') +
     '</div></div>';
 }
 function redrawTask(id) {
@@ -487,7 +502,12 @@ function auditHtml() {
     modeHtml(a) +
     '<button class="switch" onclick="go(\'home\')">See her page →</button>';
 
-  h += '<h2>Needs your call<span class="count">' + needs + '</span></h2>';
+  var TABS = [["review", "Review", needs], ["list", "Her list", 0], ["money", "Money", ((a.money_flags || []).length + (a.bills || []).filter(function (b) { return ['late', 'overdue', 'check'].indexOf(b.status) >= 0; }).length)], ["notes", "Notes", 0]];
+  h += '<div class="atabs">' + TABS.map(function (t) {
+    return '<button class="atab' + (adminTab === t[0] ? ' on' : '') + '" onclick="adminTab=\'' + t[0] + '\';render()">' + t[1] + (t[2] ? '<span class="count">' + t[2] + '</span>' : '') + '</button>';
+  }).join("") + '</div>';
+  if (adminTab === "review") {
+  h += '<h2>Needs your call</h2>';
   if (!needs) h += '<p class="empty">Nothing to review.</p>';
   h += group('Closed by the agent from email', a.closed, function (x) {
     return '<div class="d">' + esc(x.d) + ' · ' + esc(x.when) + '</div>' + btns(x.id, [["open", "Reopen"]]);
@@ -501,15 +521,9 @@ function auditHtml() {
     return '<div class="d">' + esc(x.d) + '</div>' + btns(x.id, [["done", "Mark done"], ["dropped", "Drop"]]);
   });
 
-  if ((a.money_flags || []).length) h += '<h2>Money flags (from her bank)</h2>' + a.money_flags.map(function (f) {
-    return '<div class="aitem"><div class="t" style="font-weight:500">' + esc(f.text) + '</div><span class="pill ' + (f.level === 'red' ? 'red' : 'amber') + '">' + esc(f.area) + '</span></div>';
-  }).join("");
-  h += billsRadarHtml(a.bills, true);
-  var tools = [];
-  if (R.money_url && MKEY) tools.push('<button class="switch" onclick="openMoney()">Money card →</button>');
-  if (R.taxdocs) tools.push('<button class="switch" onclick="go(\'tax\')">Tax papers ' + esc(R.taxdocs.year) + ': ' + esc(R.taxdocs.got + ' of ' + R.taxdocs.total) + ' →</button>');
-  if (tools.length) h += '<div style="display:flex;gap:8px;flex-wrap:wrap">' + tools.join("") + '</div>';
-
+  h += group('Yours (owner: Joe)', a.yours, function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
+  h += group('She finished this week', a.her_done, function (x) { return '<div class="d">' + esc(x.when) + '</div>'; }, true);
+  } else if (adminTab === "list") {
   h += '<h2>Her list today, and why</h2>';
   h += (a.list || []).length ? a.list.map(function (x) {
     return '<div class="aitem"><div class="t">' + esc(x.text) + (x.area ? '<span class="tag">' + esc(x.area) + '</span>' : '') + '</div>' +
@@ -519,9 +533,19 @@ function auditHtml() {
       }).join("") + '</div>';
   }).join("") : '<p class="empty">No list today.</p>';
 
-  h += group('Yours (owner: Joe)', a.yours, function (x) { return '<div class="d">' + esc(x.d || '') + '</div>' + btns(x.id, [["done", "Mark done"]]); }, true);
-  h += group('She finished this week', a.her_done, function (x) { return '<div class="d">' + esc(x.when) + '</div>'; }, true);
   h += group('Likely scams (never shown to her)', a.scams, function (x) { return '<div class="d">' + esc(x.d) + '</div>'; }, true);
+  } else if (adminTab === "money") {
+  if ((a.money_flags || []).length) h += '<h2>Money flags (from her bank)</h2>' + a.money_flags.map(function (f) {
+    return '<div class="aitem"><div class="t" style="font-weight:500">' + esc(f.text) + '</div><span class="pill ' + (f.level === 'red' ? 'red' : 'amber') + '">' + esc(f.area) + '</span></div>';
+  }).join("");
+  h += billsRadarHtml(a.bills, true);
+  var tools = [];
+  if (R.money_url && MKEY) tools.push('<button class="switch" onclick="openMoney()">Money card →</button>');
+  if (R.taxdocs) tools.push('<button class="switch" onclick="go(\'tax\')">Tax papers ' + esc(R.taxdocs.year) + ': ' + esc(R.taxdocs.got + ' of ' + R.taxdocs.total) + ' →</button>');
+  if (tools.length) h += '<div style="display:flex;gap:8px;flex-wrap:wrap">' + tools.join("") + '</div>';
+
+    if (!(a.money_flags || []).length && !(a.bills || []).length) h += '<p class="empty">No bills seen yet.</p>';
+  } else {
   h += '<h2>Your notes for the agent</h2><p class="sub">Facts it can\'t get from email. It reads these every morning.</p>' +
     '<textarea id="noteText" class="note-in" maxlength="500" placeholder="e.g. 89 Cherry: both units are rented. GR Masonry case: no news yet, I\'m asking the lawyer."></textarea>' +
     '<div class="note-row"><select id="noteArea"><option value="">Any area</option><option>michael</option><option>bills</option><option>properties</option><option>legal</option><option>paperwork</option><option>money</option></select>' +
@@ -535,6 +559,7 @@ function auditHtml() {
     ? a.lessons.map(function (l) { return '<div class="lesson">' + esc(l) + '</div>'; }).join("") +
       '<p class="sub">From your Reopen, Add and Drop taps. To undo one, delete its row in the "decisions" tab of the Sheet.</p>'
     : '<p class="empty">Nothing yet. Your Reopen, Add and Drop taps teach it.</p>');
+  }
   return h + '</div>';
 }
 
